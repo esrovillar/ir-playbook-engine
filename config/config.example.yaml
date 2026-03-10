@@ -1,0 +1,28 @@
+engine:
+  playbook_dir: "playbooks/"
+  evidence_dir: "evidence/"
+  reports_dir: "reports/"
+  auto_severity: true
+  default_operator: "IR Team"
+
+notifications:
+  telegram:
+    enabled: false
+    bot_token: "YOUR_BOT_TOKEN"
+    chat_id: "YOUR_CHAT_ID"
+  slack:
+    enabled: false
+    webhook_url: "YOUR_WEBHOOK_URL"
+
+database:
+  path: "incidents.db"
+
+compliance:
+  framework: "NIST-800-61"
+  require_approval: true
+  max_response_time: 60
+  evidence_retention_days: 365
+
+logging:
+  level: "INFO"
+  file: "ir-engine.log"

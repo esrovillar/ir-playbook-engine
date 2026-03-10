@@ -1,0 +1,181 @@
+name: Insider Threat Response
+id: PB-INSIDER-001
+version: "1.0"
+severity: high
+framework: ISO-27035
+author: Esteban Rojas Villar
+
+triggers:
+  - insider_threat_report
+  - unusual_data_access
+  - policy_violation
+  - hr_referral
+  - whistleblower_report
+  - behavioral_anomaly
+
+variables:
+  suspect_user: ""
+  suspect_department: ""
+  suspect_manager: ""
+  threat_type: ""
+  data_accessed: []
+  evidence_custodian: ""
+  hr_contact: ""
+  legal_contact: ""
+
+phases:
+  - id: preparation
+    name: Preparation & Legal Hold
+    steps:
+      - id: legal_consultation
+        action: notify
+        message: "BEFORE any investigation: consult with Legal and HR. Insider investigations have legal implications — employment law, privacy regulations, union agreements"
+        notify: [legal, hr_team]
+        severity_bump: 0
+
+      - id: establish_authority
+        action: prompt
+        message: "Confirm investigation authority: who authorized this investigation? Document approval chain. Ensure compliance with company policy and local labor laws"
+        options: [authority_confirmed, need_approval]
+        on_authority_confirmed: preserve_evidence
+
+      - id: preserve_evidence
+        action: collect
+        message: "Initiate legal hold — preserve all relevant data: emails, file access logs, DLP alerts, badge access, network logs. Do NOT alter or delete anything"
+        collect:
+          - legal_hold_confirmation
+          - preservation_scope
+
+      - id: assemble_team
+        action: notify
+        message: "Assemble investigation team: IR lead, Legal, HR, and optionally Physical Security. Strict need-to-know basis — do NOT involve suspect's direct team"
+        notify: [ir_lead, legal, hr_team]
+
+  - id: investigation
+    name: Covert Investigation
+    steps:
+      - id: review_access_patterns
+        action: investigate
+        command: "Review suspect's access patterns (30-90 days): file access, database queries, email patterns, VPN usage, after-hours activity. Compare to peer baseline"
+        collect:
+          - access_logs
+          - file_access_history
+          - vpn_logs
+          - after_hours_activity
+
+      - id: review_dlp_alerts
+        action: investigate
+        command: "Check DLP alerts for suspect: USB usage, cloud uploads, large email attachments, print jobs, screen captures"
+        collect:
+          - dlp_alerts
+          - usb_device_history
+          - cloud_upload_logs
+          - print_logs
+
+      - id: review_email_activity
+        action: investigate
+        command: "Review email patterns: large attachments to personal email, communication with competitors, unusual external contacts. Requires legal approval"
+        collect:
+          - email_analysis
+          - external_communications
+
+      - id: review_badge_access
+        action: investigate
+        command: "Check physical access logs: unusual hours, restricted areas, data center access, visitor logs"
+        collect:
+          - badge_access_logs
+          - physical_access_anomalies
+
+      - id: behavioral_analysis
+        action: investigate
+        command: "Review HR records: recent performance issues, termination risk, grievances, resignation notice, financial stress indicators (if legally permissible)"
+        collect:
+          - hr_records_summary
+          - risk_indicators
+
+      - id: assess_damage
+        action: prompt
+        message: "Based on investigation: what data has the insider accessed/exfiltrated? Is it IP, customer data, financial data, trade secrets?"
+        options: [ip_theft, customer_data, financial_data, trade_secrets, no_exfil_yet, unknown]
+        severity_bump: 1
+
+  - id: containment
+    name: Containment (Without Alerting)
+    steps:
+      - id: enhanced_monitoring
+        action: contain
+        type: network_isolate
+        message: "Implement enhanced monitoring on suspect's account and devices WITHOUT alerting them. Increase DLP sensitivity, enable full audit logging"
+        notify: [soc_team]
+
+      - id: restrict_access_quietly
+        action: contain
+        type: disable_account
+        message: "If imminent risk: quietly restrict access to sensitive systems. Reduce permissions gradually to avoid alerting suspect. Coordinate with HR/Legal first"
+        notify: [identity_team, hr_team, legal]
+
+      - id: secure_critical_data
+        action: contain
+        type: quarantine_file
+        message: "Ensure critical data (IP, customer data, trade secrets) has additional access controls. Move to more restricted location if needed"
+        notify: [data_owners]
+
+      - id: coordinate_termination
+        action: prompt
+        message: "If termination is planned: coordinate exact timing with HR, Legal, IT (access revocation), and Physical Security (badge, escort). All must happen simultaneously"
+        options: [termination_planned, continued_monitoring, transfer]
+        on_termination_planned: execute_termination
+
+  - id: resolution
+    name: Resolution
+    steps:
+      - id: execute_termination
+        action: contain
+        type: disable_account
+        target: "{{suspect_user}}"
+        message: "SIMULTANEOUS execution: HR meeting begins → IT disables all access (AD, VPN, email, badge, MFA) → Physical Security on standby. Collect all company devices"
+        notify: [hr_team, identity_team, physical_security, legal]
+
+      - id: device_seizure
+        action: collect
+        message: "Collect all company devices: laptop, phone, USB drives, badges, keys. Chain of custody documentation required for each item"
+        collect:
+          - devices_collected
+          - chain_of_custody_forms
+
+      - id: forensic_imaging
+        action: collect
+        message: "Create forensic images of all collected devices. Maintain chain of custody. Use write-blockers for storage media"
+        collect:
+          - forensic_images
+          - imaging_hashes
+
+      - id: exit_interview_support
+        action: document
+        message: "Support HR during exit interview if needed. Have forensic findings ready but share only what Legal approves"
+
+  - id: post_incident
+    name: Post-Incident & Legal
+    steps:
+      - id: legal_package
+        action: document
+        message: "Prepare comprehensive evidence package for Legal: timeline, evidence chain, forensic findings, witness statements. May be needed for litigation"
+        notify: [legal]
+        collect:
+          - evidence_package
+
+      - id: law_enforcement
+        action: prompt
+        message: "Does Legal recommend involving law enforcement? Consider: strength of evidence, financial impact, criminal vs civil, reputational impact"
+        options: [involve_le, civil_only, no_action]
+        notify: [legal, ciso]
+
+      - id: policy_review
+        action: document
+        message: "Review and update insider threat program: detection capabilities, access controls, separation of duties, monitoring policies"
+        notify: [ciso, hr_team]
+
+      - id: lessons_learned
+        action: prompt
+        message: "Lessons learned: detection gaps, policy weaknesses, process improvements. Update insider threat indicators and UBA rules"
+        options: [completed, scheduled]

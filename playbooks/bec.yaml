@@ -1,0 +1,149 @@
+name: Business Email Compromise Response
+id: PB-BEC-001
+version: "1.0"
+severity: high
+framework: SANS-PICERL
+author: Esteban Rojas Villar
+
+triggers:
+  - bec_reported
+  - suspicious_email_rule
+  - wire_fraud_attempt
+  - executive_impersonation
+
+variables:
+  compromised_mailbox: ""
+  compromised_user: ""
+  attacker_email: ""
+  financial_impact: ""
+  affected_recipients: []
+  fraudulent_transactions: []
+
+phases:
+  - id: identification
+    name: Identification
+    steps:
+      - id: confirm_bec
+        action: prompt
+        message: "Confirm BEC compromise — unauthorized email rules, sent items from user they didn't send, login from unusual location?"
+        options: [confirmed, false_positive]
+        on_confirmed: analyze_compromise
+        on_false_positive: close_fp
+
+      - id: analyze_compromise
+        action: investigate
+        command: "Review sign-in logs for compromised mailbox — check IP geolocation, user-agent, MFA status. Look for impossible travel"
+        collect:
+          - signin_logs
+          - ip_addresses
+          - user_agents
+
+      - id: check_email_rules
+        action: investigate
+        command: "Check inbox rules for auto-forwarding, auto-delete, or move rules created by attacker. Check Outlook client rules AND OWA rules separately"
+        collect:
+          - email_rules_list
+          - forwarding_addresses
+
+      - id: notify_ir_team
+        action: notify
+        message: "BEC INCIDENT — {{compromised_mailbox}} compromised. Attacker created forwarding rules. Checking for financial fraud."
+        notify: [soc_team, ir_lead]
+
+  - id: containment
+    name: Containment
+    steps:
+      - id: reset_credentials
+        action: contain
+        type: disable_account
+        target: "{{compromised_user}}"
+        message: "Immediately reset password and revoke all active sessions/tokens. Force re-authentication on all devices"
+        notify: [identity_team, soc_team]
+
+      - id: remove_malicious_rules
+        action: contain
+        type: quarantine_file
+        message: "Remove all attacker-created inbox rules, forwarding rules, and OAuth app consents"
+        notify: [soc_team]
+
+      - id: block_attacker_access
+        action: contain
+        type: block_ip
+        target: "{{attacker_ips}}"
+        message: "Block attacker IP addresses at conditional access / firewall level. Revoke OAuth tokens"
+
+  - id: investigation
+    name: Investigation
+    steps:
+      - id: audit_sent_emails
+        action: investigate
+        command: "Review all emails sent from compromised account during compromise window. Look for wire transfer requests, invoice modifications, credential harvesting"
+        collect:
+          - sent_emails_during_compromise
+          - fraudulent_messages
+
+      - id: identify_recipients
+        action: investigate
+        command: "Identify all internal and external recipients of fraudulent emails. Prioritize those involving financial instructions"
+        collect:
+          - affected_recipients_list
+          - financial_impact_assessment
+
+      - id: check_financial_transactions
+        action: prompt
+        message: "Were any wire transfers or payments initiated based on fraudulent emails? Check with finance/accounting team immediately"
+        options: [fraud_confirmed, no_fraud, checking]
+        on_fraud_confirmed: contact_bank
+        on_no_fraud: proceed_recovery
+        on_checking: wait_finance
+
+      - id: contact_bank
+        action: notify
+        message: "URGENT: Contact bank to freeze/recall fraudulent wire transfers. Time is critical — most banks can recall within 24-72 hours"
+        notify: [finance_team, legal, ir_lead, management]
+        severity_bump: 1
+
+      - id: check_other_mailboxes
+        action: investigate
+        command: "Check if attacker accessed other mailboxes or performed lateral phishing from compromised account"
+        collect:
+          - phishing_from_compromised
+          - other_compromised_accounts
+
+  - id: recovery
+    name: Recovery
+    steps:
+      - id: enforce_mfa
+        action: recover
+        message: "Enforce MFA on compromised account and review MFA status for all similar accounts (executives, finance, HR)"
+        notify: [identity_team]
+
+      - id: notify_affected_parties
+        action: notify
+        message: "Notify all recipients of fraudulent emails that the messages were not legitimate. Provide specific guidance on what to ignore/delete"
+        notify: [communications_team, affected_recipients]
+
+      - id: review_oauth_apps
+        action: investigate
+        command: "Audit all OAuth/app consents for the compromised account and organization. Remove any suspicious third-party app access"
+        collect:
+          - oauth_app_list
+          - suspicious_apps
+
+  - id: post_incident
+    name: Post-Incident
+    steps:
+      - id: financial_recovery
+        action: document
+        message: "Document all financial losses, recovery attempts, and outcomes. Coordinate with legal for insurance claims if applicable"
+        notify: [finance_team, legal]
+
+      - id: update_email_security
+        action: document
+        message: "Review and strengthen email security — DMARC enforcement, anti-phishing policies, external email banners, similar domain monitoring"
+        notify: [soc_team, email_admin]
+
+      - id: lessons_learned
+        action: prompt
+        message: "Conduct lessons learned — focus on: initial access vector, detection gaps, response time, financial controls that failed/worked"
+        options: [completed, scheduled]

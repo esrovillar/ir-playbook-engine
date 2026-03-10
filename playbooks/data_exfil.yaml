@@ -1,0 +1,160 @@
+name: Data Exfiltration Response
+id: PB-EXFIL-001
+version: "1.0"
+severity: high
+framework: NIST-800-61
+author: Esteban Rojas Villar
+
+triggers:
+  - dlp_alert
+  - unusual_data_transfer
+  - cloud_upload_anomaly
+  - dns_tunneling_detected
+  - usb_mass_copy
+
+variables:
+  exfil_method: ""
+  source_host: ""
+  source_user: ""
+  destination: ""
+  data_volume: ""
+  data_classification: ""
+  regulatory_impact: ""
+
+phases:
+  - id: identification
+    name: Identification
+    steps:
+      - id: confirm_exfiltration
+        action: prompt
+        message: "Confirm data exfiltration — review DLP alert, network anomaly, or insider report. Is this authorized data transfer or suspicious?"
+        options: [confirmed_exfil, authorized_transfer, investigating]
+        on_confirmed_exfil: determine_method
+        on_authorized_transfer: close_fp
+
+      - id: determine_method
+        action: investigate
+        command: "Identify exfiltration method: DNS tunneling, HTTPS to cloud storage, USB device, email attachments, FTP, encrypted channel, print"
+        collect:
+          - exfil_method_evidence
+          - network_captures
+          - proxy_logs
+
+      - id: scope_data_loss
+        action: investigate
+        command: "Quantify data loss — volume, file types, data classification level. Check DLP logs, file access audits, and endpoint telemetry"
+        collect:
+          - data_volume_estimate
+          - file_types_list
+          - data_classification_assessment
+
+      - id: identify_data_sensitivity
+        action: prompt
+        message: "What type of data was exfiltrated? PII, financial records, intellectual property, credentials, source code, customer data?"
+        options: [pii, financial, ip, credentials, customer_data, mixed, unknown]
+        severity_bump: 1
+
+      - id: notify_ir_team
+        action: notify
+        message: "DATA EXFILTRATION — {{data_volume}} of {{data_classification}} data exfiltrated via {{exfil_method}} from {{source_host}} by {{source_user}}"
+        notify: [ir_lead, ciso, legal, privacy_officer]
+
+  - id: containment
+    name: Containment
+    steps:
+      - id: block_egress
+        action: contain
+        type: block_ip
+        target: "{{destination}}"
+        message: "Block exfiltration destination at firewall/proxy. If DNS tunneling, block the DNS domain. If cloud, revoke OAuth tokens"
+        notify: [soc_team, network_team]
+
+      - id: isolate_source
+        action: contain
+        type: network_isolate
+        target: "{{source_host}}"
+        message: "Isolate source host — prevent further data loss while preserving evidence"
+        notify: [soc_team]
+
+      - id: disable_user
+        action: contain
+        type: disable_account
+        target: "{{source_user}}"
+        message: "Disable user account if insider threat suspected. If compromised external actor, reset credentials"
+        notify: [identity_team, hr_team]
+
+      - id: preserve_evidence
+        action: collect
+        message: "Preserve all evidence: network captures, DLP logs, endpoint forensic image, proxy logs, cloud audit logs"
+        collect:
+          - network_captures
+          - dlp_logs
+          - forensic_image
+          - proxy_logs
+          - cloud_audit_trail
+
+  - id: investigation
+    name: Investigation
+    steps:
+      - id: trace_data_path
+        action: investigate
+        command: "Map complete data flow: original location → staging → exfil point → destination. Check for data staging on temp directories or cloud sync folders"
+        collect:
+          - data_flow_map
+          - staging_locations
+
+      - id: check_historical_exfil
+        action: investigate
+        command: "Review historical data for same user/host — has this pattern occurred before? Check 30-90 day lookback on DLP/proxy"
+        collect:
+          - historical_transfers
+          - pattern_analysis
+
+      - id: determine_intent
+        action: prompt
+        message: "Is this malicious insider, compromised account, or nation-state actor? Review user behavior analytics, HR records, and threat intel"
+        options: [insider_malicious, insider_negligent, external_actor, unknown]
+        on_insider_malicious: coordinate_hr_legal
+
+      - id: assess_regulatory_impact
+        action: investigate
+        command: "Determine regulatory obligations: GDPR (72h notification), PCI-DSS, HIPAA, state breach notification laws, SEC reporting"
+        collect:
+          - applicable_regulations
+          - notification_deadlines
+
+  - id: recovery
+    name: Recovery & Notification
+    steps:
+      - id: legal_notification
+        action: notify
+        message: "Notify legal counsel of data breach. Begin breach notification process per applicable regulations"
+        notify: [legal, privacy_officer, ciso]
+
+      - id: regulatory_reporting
+        action: document
+        message: "File required regulatory notifications within mandated timeframes. Document all notification activities"
+        notify: [legal, compliance]
+
+      - id: affected_party_notification
+        action: notify
+        message: "Notify affected individuals/customers per regulatory requirements. Prepare notification letters and FAQ"
+        notify: [communications_team, legal, customer_service]
+
+      - id: strengthen_dlp
+        action: recover
+        message: "Review and strengthen DLP policies. Add new rules based on observed exfiltration method. Consider CASB for cloud channels"
+        notify: [soc_team, data_security]
+
+  - id: post_incident
+    name: Post-Incident
+    steps:
+      - id: damage_assessment
+        action: document
+        message: "Complete damage assessment: data value, regulatory fines exposure, reputational impact, remediation costs"
+        notify: [ciso, management, legal]
+
+      - id: lessons_learned
+        action: prompt
+        message: "Conduct post-incident review — focus on: detection time, DLP gaps, monitoring blind spots, user behavior analytics effectiveness"
+        options: [completed, scheduled]

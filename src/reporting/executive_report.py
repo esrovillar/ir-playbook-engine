@@ -1,0 +1,152 @@
+"""Generate executive summary reports."""
+
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional
+
+
+class ExecutiveReportGenerator:
+    """Generate executive-level incident summary reports."""
+
+    def __init__(self, reports_dir: str = "reports"):
+        self.reports_dir = Path(reports_dir)
+        self.reports_dir.mkdir(parents=True, exist_ok=True)
+
+    def generate(
+        self,
+        incident_id: str,
+        incident_data: Dict,
+        timeline_events: List[Dict],
+        evidence_items: List[Dict],
+        output_path: Optional[str] = None,
+    ) -> str:
+        """Generate an executive summary report in Markdown."""
+        severity = incident_data.get("severity", "unknown").upper()
+        status = incident_data.get("status", "unknown")
+        playbook = incident_data.get("playbook_id", "N/A")
+        operator = incident_data.get("operator", "N/A")
+        created = incident_data.get("created_at", "")
+        closed = incident_data.get("closed_at", "")
+        hosts = incident_data.get("affected_hosts", [])
+        users = incident_data.get("affected_users", [])
+
+        # Calculate duration
+        duration = "Ongoing"
+        if created and closed:
+            try:
+                t_start = datetime.fromisoformat(created)
+                t_end = datetime.fromisoformat(closed)
+                delta = t_end - t_start
+                hours = delta.total_seconds() / 3600
+                if hours < 1:
+                    duration = f"{int(delta.total_seconds() / 60)} minutes"
+                elif hours < 24:
+                    duration = f"{hours:.1f} hours"
+                else:
+                    duration = f"{delta.days} days, {int(hours % 24)} hours"
+            except (ValueError, TypeError):
+                pass
+
+        # Count actions by type
+        action_counts: Dict[str, int] = {}
+        for ev in timeline_events:
+            action = ev.get("action", "unknown")
+            action_counts[action] = action_counts.get(action, 0) + 1
+
+        # Build report
+        lines = [
+            f"# Executive Summary — Incident {incident_id}",
+            "",
+            "## Classification",
+            "",
+            f"| Field | Value |",
+            f"|-------|-------|",
+            f"| **Incident ID** | {incident_id} |",
+            f"| **Severity** | {severity} |",
+            f"| **Status** | {status.title()} |",
+            f"| **Playbook** | {playbook} |",
+            f"| **Lead Responder** | {operator} |",
+            f"| **Duration** | {duration} |",
+            f"| **Report Date** | {datetime.now().strftime('%Y-%m-%d %H:%M')} |",
+            "",
+            "## Impact Assessment",
+            "",
+            f"- **Affected Systems:** {len(hosts)} host(s)",
+        ]
+
+        if hosts:
+            for h in hosts:
+                lines.append(f"  - `{h}`")
+
+        lines.append(f"- **Affected Users:** {len(users)} user(s)")
+        if users:
+            for u in users:
+                lines.append(f"  - `{u}`")
+
+        lines.extend([
+            f"- **Evidence Collected:** {len(evidence_items)} item(s)",
+            f"- **Timeline Events:** {len(timeline_events)} event(s)",
+            "",
+            "## Response Summary",
+            "",
+        ])
+
+        # Phase summary
+        phases_seen = []
+        for ev in timeline_events:
+            phase = ev.get("phase", "")
+            if phase and phase not in phases_seen:
+                phases_seen.append(phase)
+
+        if phases_seen:
+            lines.append("### Phases Executed")
+            lines.append("")
+            for i, phase in enumerate(phases_seen, 1):
+                lines.append(f"{i}. {phase.replace('_', ' ').title()}")
+            lines.append("")
+
+        # Action breakdown
+        if action_counts:
+            lines.append("### Actions Taken")
+            lines.append("")
+            lines.append("| Action | Count |")
+            lines.append("|--------|-------|")
+            for action, count in sorted(action_counts.items()):
+                lines.append(f"| {action.title()} | {count} |")
+            lines.append("")
+
+        # Key containment actions
+        containment_events = [
+            ev for ev in timeline_events if ev.get("action") == "contain"
+        ]
+        if containment_events:
+            lines.append("### Key Containment Actions")
+            lines.append("")
+            for ev in containment_events:
+                lines.append(f"- {ev.get('description', 'N/A')} — _{ev.get('result', 'N/A')}_")
+            lines.append("")
+
+        lines.extend([
+            "## Recommendations",
+            "",
+            "_To be completed by the incident lead following post-incident review._",
+            "",
+            "1. ",
+            "2. ",
+            "3. ",
+            "",
+            "---",
+            "",
+            f"*Report generated by IR Playbook Engine — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*",
+        ])
+
+        content = "\n".join(lines)
+
+        if output_path:
+            out = Path(output_path)
+        else:
+            out = self.reports_dir / f"{incident_id}_executive.md"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(content, encoding="utf-8")
+
+        return content

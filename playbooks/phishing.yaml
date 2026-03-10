@@ -1,0 +1,143 @@
+name: Phishing Incident Response
+id: PB-PHISH-001
+version: "1.0"
+severity: medium
+framework: SANS-PICERL
+author: Esteban Rojas Villar
+
+triggers:
+  - phishing_reported
+  - email_gateway_alert
+  - credential_harvest_detected
+  - malicious_attachment_detected
+
+variables:
+  phishing_email_id: ""
+  sender_address: ""
+  sender_domain: ""
+  malicious_url: ""
+  attachment_name: ""
+  attachment_hash: ""
+  recipients_count: 0
+  clicked_count: 0
+  credentials_entered: []
+
+phases:
+  - id: identification
+    name: Identification & Analysis
+    steps:
+      - id: analyze_email
+        action: investigate
+        command: "Analyze phishing email: headers (SPF/DKIM/DMARC), sender reputation, Reply-To mismatch, X-Originating-IP. Extract all URLs and attachments"
+        collect:
+          - email_headers
+          - sender_analysis
+          - urls_extracted
+          - attachments
+
+      - id: check_urls
+        action: investigate
+        command: "Analyze URLs: VirusTotal, URLhaus, PhishTank, urlscan.io. Check for typosquatting, URL shorteners, redirects. DO NOT click in browser"
+        collect:
+          - url_reputation_results
+          - domain_whois
+          - redirect_chain
+
+      - id: sandbox_attachment
+        action: investigate
+        command: "If attachment present: submit to sandbox (Any.run, JoeSandbox, Hybrid Analysis). Check hash against VT. Note: do not open on corporate device"
+        collect:
+          - sandbox_report
+          - malware_indicators
+          - c2_infrastructure
+
+      - id: determine_scope
+        action: investigate
+        command: "Search email gateway for all recipients of this email (by subject, sender, message-ID). How many received? How many opened/clicked?"
+        collect:
+          - total_recipients
+          - opened_count
+          - clicked_urls
+          - submitted_credentials
+
+      - id: classify_threat
+        action: prompt
+        message: "Classify phishing type: credential harvest, malware delivery, BEC/impersonation, or reconnaissance?"
+        options: [credential_harvest, malware_delivery, bec, recon]
+        on_credential_harvest: contain_credentials
+        on_malware_delivery: contain_malware
+        on_bec: escalate_bec
+        severity_bump: 0
+
+  - id: containment
+    name: Containment
+    steps:
+      - id: contain_credentials
+        action: contain
+        type: disable_account
+        message: "Force password reset for ALL users who entered credentials on the phishing page. Revoke active sessions immediately"
+        target: "{{credentials_entered}}"
+        notify: [soc_team, identity_team]
+        severity_bump: 1
+
+      - id: contain_malware
+        action: contain
+        type: quarantine_file
+        message: "If malware delivered: isolate affected endpoints via EDR. Quarantine malicious files. Block C2 domains/IPs"
+        notify: [soc_team, endpoint_team]
+        severity_bump: 1
+
+      - id: block_sender
+        action: contain
+        type: block_ip
+        target: "{{sender_domain}}"
+        message: "Block sender domain/address at email gateway. Block phishing URL at proxy/firewall. Add to threat intel blocklist"
+        notify: [soc_team, email_admin]
+
+      - id: purge_emails
+        action: contain
+        type: quarantine_file
+        message: "Search and purge/quarantine all instances of the phishing email from ALL mailboxes using compliance search"
+        notify: [email_admin]
+
+  - id: recovery
+    name: Recovery & User Notification
+    steps:
+      - id: notify_clickers
+        action: notify
+        message: "Directly notify users who clicked the link with specific guidance: password reset done, what to watch for, how to report issues"
+        notify: [affected_users]
+
+      - id: notify_all_recipients
+        action: notify
+        message: "Send advisory to all recipients: do not click, delete the email, report if already clicked. Include screenshot for identification"
+        notify: [all_recipients]
+
+      - id: verify_no_persistence
+        action: investigate
+        command: "For users who clicked/entered credentials: check for new inbox rules, OAuth app consents, forwarding rules, login anomalies"
+        collect:
+          - persistence_check_results
+
+      - id: update_email_filters
+        action: recover
+        message: "Update email filtering rules based on observed indicators. Add sender patterns, URL patterns, attachment hashes to blocklists"
+        notify: [email_admin, soc_team]
+
+  - id: post_incident
+    name: Post-Incident
+    steps:
+      - id: document_iocs
+        action: document
+        message: "Document all IOCs: sender addresses, domains, URLs, file hashes, IP addresses. Share with threat intel team and community"
+        collect:
+          - ioc_list
+
+      - id: phishing_metrics
+        action: document
+        message: "Calculate phishing metrics: click rate, credential submission rate, time to report, time to contain. Track trends over time"
+
+      - id: awareness_training
+        action: notify
+        message: "Consider targeted phishing awareness training for users who fell for this campaign. Update training materials with this example"
+        notify: [security_awareness_team]

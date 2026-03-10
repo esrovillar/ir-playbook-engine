@@ -1,0 +1,191 @@
+name: Ransomware Incident Response
+id: PB-RANSOM-001
+version: "1.0"
+severity: critical
+framework: NIST-800-61
+author: Esteban Rojas Villar
+
+triggers:
+  - ransomware_detected
+  - encryption_activity
+  - ransom_note_found
+  - mass_file_rename
+
+variables:
+  affected_host: ""
+  affected_user: ""
+  malware_family: ""
+  encryption_scope: ""
+  patient_zero: ""
+  c2_domains: []
+  c2_ips: []
+  bitcoin_wallet: ""
+  ransom_amount: ""
+  backup_status: ""
+
+phases:
+  - id: identification
+    name: Identification
+    steps:
+      - id: confirm_ransomware
+        action: prompt
+        message: "Confirm ransomware indicators on {{affected_host}} — encrypted files, ransom note, unusual processes?"
+        options: [confirmed, false_positive]
+        on_confirmed: identify_variant
+        on_false_positive: close_fp
+
+      - id: identify_variant
+        action: investigate
+        command: "Identify ransomware family from ransom note, file extensions, and IOCs. Check ID Ransomware (id-ransomware.malwarehunterteam.com)"
+        collect:
+          - ransom_note_text
+          - encrypted_file_sample
+          - file_extension_pattern
+
+      - id: scope_impact
+        action: investigate
+        command: "Determine encryption scope — single host, shared drives, multiple systems? Check SMB connections and mapped drives"
+        collect:
+          - affected_hosts_list
+          - affected_shares
+          - encryption_start_time
+
+      - id: identify_patient_zero
+        action: investigate
+        command: "Trace back to initial infection vector — check email logs, web proxy, RDP logs, VPN access for {{affected_user}}"
+        collect:
+          - initial_access_vector
+          - phishing_email
+          - exploit_evidence
+
+      - id: check_lateral_movement
+        action: investigate
+        command: "Check for lateral movement — PsExec, WMI, RDP, scheduled tasks across network. Review EDR telemetry and 4624/4648 events"
+        collect:
+          - lateral_movement_evidence
+          - compromised_accounts
+          - accessed_systems
+
+      - id: notify_ir_team
+        action: notify
+        message: "RANSOMWARE INCIDENT — {{malware_family}} detected on {{affected_host}}. Encryption scope: {{encryption_scope}}. IR team activation required."
+        notify: [soc_team, ir_lead, ciso, management]
+        severity_bump: 0
+
+  - id: containment
+    name: Containment
+    steps:
+      - id: network_isolate
+        action: contain
+        type: network_isolate
+        target: "{{affected_host}}"
+        message: "Isolate affected hosts from network — EDR isolation preferred, otherwise disable switch port or pull cable"
+        notify: [soc_team, network_team]
+        severity_bump: 0
+
+      - id: disable_accounts
+        action: contain
+        type: disable_account
+        target: "{{affected_user}}"
+        message: "Disable compromised accounts in Active Directory. Reset passwords for any accounts with sessions on affected hosts"
+        notify: [soc_team, identity_team]
+
+      - id: block_c2
+        action: contain
+        type: block_ip
+        target: "{{c2_domains}} {{c2_ips}}"
+        message: "Block C2 domains and IPs at firewall, proxy, and DNS level. Add to threat intel blocklist"
+        notify: [soc_team, network_team]
+
+      - id: preserve_evidence
+        action: collect
+        message: "Capture memory dump, disk image, and network logs from affected systems BEFORE any remediation"
+        collect:
+          - memory_dump
+          - disk_image
+          - network_captures
+          - event_logs
+          - edr_telemetry
+
+      - id: check_backups
+        action: prompt
+        message: "Verify backup integrity — are backups clean and available? Check last known good backup date. Are backups air-gapped or could they be encrypted too?"
+        options: [backups_clean, backups_compromised, no_backups]
+        on_backups_clean: proceed_eradication
+        on_backups_compromised: escalate_backup
+        on_no_backups: escalate_no_backup
+
+  - id: eradication
+    name: Eradication
+    steps:
+      - id: remove_malware
+        action: eradicate
+        message: "Remove ransomware binary, associated files, and dropper from all affected systems. Check common persistence locations"
+        command: "Check: startup folders, registry Run/RunOnce keys, scheduled tasks, services, WMI subscriptions"
+        collect:
+          - malware_samples
+          - persistence_mechanisms
+
+      - id: clean_persistence
+        action: eradicate
+        message: "Remove all persistence mechanisms — registry keys, scheduled tasks, services, WMI event subscriptions"
+        command: "Autoruns analysis on all affected hosts. Check HKLM/HKCU Run keys, Task Scheduler, services.msc"
+
+      - id: patch_initial_vector
+        action: eradicate
+        message: "Close the initial access vector — patch exploited vulnerability, disable compromised RDP, block phishing sender"
+        notify: [soc_team, vuln_management]
+
+      - id: reset_credentials
+        action: eradicate
+        message: "Force password reset for all compromised accounts. Consider KRBTGT reset if domain-wide compromise suspected"
+        notify: [identity_team, ir_lead]
+
+  - id: recovery
+    name: Recovery
+    steps:
+      - id: restore_systems
+        action: recover
+        message: "Restore affected systems from clean backups or reimage from gold image. Verify backup integrity before restore"
+        notify: [soc_team, it_ops]
+
+      - id: restore_data
+        action: recover
+        message: "Restore encrypted data from backups. Prioritize business-critical systems and data"
+        notify: [it_ops, business_owners]
+
+      - id: validate_systems
+        action: investigate
+        command: "Run full AV/EDR scan on restored systems. Verify no persistence remains. Monitor for re-infection indicators"
+        collect:
+          - scan_results
+          - validation_evidence
+
+      - id: gradual_reconnect
+        action: recover
+        message: "Gradually reconnect restored systems to network with enhanced monitoring. Watch for beaconing or encryption attempts"
+        notify: [soc_team, network_team]
+
+  - id: post_incident
+    name: Post-Incident / Lessons Learned
+    steps:
+      - id: incident_timeline
+        action: document
+        message: "Build complete incident timeline from initial access to full containment and recovery"
+        collect:
+          - incident_timeline
+
+      - id: executive_report
+        action: document
+        message: "Prepare executive summary — impact, timeline, root cause, containment actions, recommendations"
+        notify: [ciso, management]
+
+      - id: update_detections
+        action: document
+        message: "Create/update detection rules based on IOCs and TTPs observed. Add to SIEM, EDR, and firewall rules"
+        notify: [soc_team, detection_engineering]
+
+      - id: lessons_learned_meeting
+        action: prompt
+        message: "Schedule and conduct lessons learned meeting within 5 business days. Document: what worked, what didn't, gaps identified, improvements needed"
+        options: [meeting_completed, meeting_scheduled]
