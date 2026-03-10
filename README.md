@@ -93,42 +93,85 @@ phases:
         target: "{{affected_user}}"
 ```
 
-## Quick Start
+## Getting Started
+
+### 1. Clone and install
 
 ```bash
-# Clone
 git clone https://github.com/esrovillar/ir-playbook-engine.git
 cd ir-playbook-engine
-
-# Install
 pip install -r requirements.txt
-
-# List available playbooks
-python -m src.cli.main playbooks list
-
-# Start an incident with a playbook
-python -m src.cli.main incident start --playbook ransomware --severity critical
-
-# Check incident status
-python -m src.cli.main incident status --id INC-2026-0001
-
-# Generate incident report
-python -m src.cli.main report generate --id INC-2026-0001 --format markdown
-
-# Interactive mode (guided step-by-step)
-python -m src.cli.main incident run --playbook ransomware --interactive
 ```
+
+### 2. See what playbooks are available
+
+```bash
+python -m src.cli.main playbooks list
+```
+
+This shows you all 6 pre-built IR playbooks — each one covers a different incident type with step-by-step procedures your team can follow.
+
+### 3. Look at a playbook in detail
+
+```bash
+python -m src.cli.main playbooks show ransomware
+```
+
+This shows every phase and step: what to investigate, what to contain, who to notify, and what evidence to collect.
+
+### 4. When an incident happens — start one
+
+```bash
+python -m src.cli.main incident start \
+  --playbook ransomware \
+  --severity critical \
+  --operator "Your Name"
+```
+
+This creates a tracked incident (e.g., `INC-2026-0001`) with a full audit trail from the start.
+
+### 5. Follow the playbook interactively
+
+```bash
+python -m src.cli.main incident run --id INC-2026-0001 --interactive
+```
+
+The engine walks you through each step: asks questions, records your answers, tracks evidence, logs everything with timestamps. Think of it as a smart checklist that documents your entire response automatically.
+
+### 6. Check incident status at any time
+
+```bash
+python -m src.cli.main incident status --id INC-2026-0001
+```
+
+### 7. Generate reports when you're done
+
+```bash
+# Full incident timeline
+python -m src.cli.main report timeline --id INC-2026-0001
+
+# Executive summary for management
+python -m src.cli.main report generate --id INC-2026-0001 --format markdown
+```
+
+### The idea
+
+Instead of scrambling during an incident trying to remember what to do, you define your IR procedures once as YAML playbooks. When something happens, you pick the right playbook and the engine guides your team through a proven, repeatable process — while automatically documenting everything for compliance and lessons learned.
+
+You can also **write your own playbooks** — just create a new YAML file in `playbooks/` following the same structure. Make it fit your organization's specific needs, tools, and procedures.
 
 ## Pre-built Playbooks
 
 | Playbook | ID | Phases | Steps | Framework |
 |----------|----|--------|-------|-----------|
-| Ransomware | PB-RANSOM-001 | 6 | 24 | NIST 800-61 |
-| Business Email Compromise | PB-BEC-001 | 5 | 18 | SANS PICERL |
-| Data Exfiltration | PB-EXFIL-001 | 5 | 20 | NIST 800-61 |
-| Phishing | PB-PHISH-001 | 4 | 15 | SANS PICERL |
-| Credential Theft | PB-CRED-001 | 5 | 19 | NIST 800-61 |
-| Insider Threat | PB-INSIDER-001 | 5 | 21 | ISO 27035 |
+| 🔒 Ransomware | PB-RANSOM-001 | 5 | 23 | NIST 800-61 |
+| 📧 Business Email Compromise | PB-BEC-001 | 5 | 18 | SANS PICERL |
+| 📤 Data Exfiltration | PB-EXFIL-001 | 5 | 19 | NIST 800-61 |
+| 🎣 Phishing | PB-PHISH-001 | 4 | 16 | SANS PICERL |
+| 🔑 Credential Theft | PB-CRED-001 | 5 | 20 | NIST 800-61 |
+| 👤 Insider Threat | PB-INSIDER-001 | 5 | 22 | ISO 27035 |
+
+**Total: 118 steps** across 6 real-world incident scenarios, aligned to industry frameworks.
 
 ## Project Structure
 
